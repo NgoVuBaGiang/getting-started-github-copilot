@@ -20,14 +20,19 @@ document.addEventListener("DOMContentLoaded", () => {
 
         const spotsLeft = details.max_participants - details.participants.length;
 
-        // Build participants list HTML
+        // Build participants list HTML with delete buttons
         let participantsHtml = "";
         if (details.participants && details.participants.length) {
           participantsHtml = `
             <div class="participants">
               <strong>Participants (${details.participants.length}):</strong>
               <ul class="participants-list">
-                ${details.participants.map(p => `<li class="participant-item">${p}</li>`).join("")}
+                ${details.participants.map(p => `
+                  <li class="participant-item" data-activity="${encodeURIComponent(name)}" data-email="${encodeURIComponent(p)}">
+                    <span class="participant-email">${p}</span>
+                    <button class="participant-delete" title="Remove participant" aria-label="Remove participant">&times;</button>
+                  </li>
+                `).join("")}
               </ul>
             </div>
           `;
@@ -50,6 +55,38 @@ document.addEventListener("DOMContentLoaded", () => {
         option.value = name;
         option.textContent = name;
         activitySelect.appendChild(option);
+      
+        // Attach delete handlers after appending so elements exist in the DOM
+        const deleteButtons = activityCard.querySelectorAll('.participant-delete');
+        deleteButtons.forEach((btn) => {
+          btn.addEventListener('click', async (e) => {
+            // prevent any bubbling (not strictly necessary here)
+            e.stopPropagation();
+
+            const listItem = btn.closest('.participant-item');
+            const activity = decodeURIComponent(listItem.getAttribute('data-activity'));
+            const email = decodeURIComponent(listItem.getAttribute('data-email'));
+
+            if (!confirm(`Remove ${email} from ${activity}?`)) return;
+
+            try {
+              const res = await fetch(`/activities/${encodeURIComponent(activity)}/participants?email=${encodeURIComponent(email)}`, {
+                method: 'DELETE',
+              });
+
+              if (res.ok) {
+                        // Refresh the activities list so UI reflects server state
+                        await fetchActivities();
+              } else {
+                const payload = await res.json().catch(() => ({}));
+                alert(payload.detail || 'Failed to remove participant');
+              }
+            } catch (err) {
+              console.error('Error removing participant:', err);
+              alert('Network error removing participant');
+            }
+          });
+        });
       });
     } catch (error) {
       activitiesList.innerHTML = "<p>Failed to load activities. Please try again later.</p>";
@@ -78,6 +115,8 @@ document.addEventListener("DOMContentLoaded", () => {
         messageDiv.textContent = result.message;
         messageDiv.className = "success";
         signupForm.reset();
+        // Refresh activities so the participant lists update
+        await fetchActivities();
       } else {
         messageDiv.textContent = result.detail || "An error occurred";
         messageDiv.className = "error";
